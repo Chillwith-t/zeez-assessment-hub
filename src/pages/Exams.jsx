@@ -26,6 +26,11 @@ const newQuestion = () => ({
   marks: 1,
 });
 
+const createAccessCode = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(6)))
+    .map((value) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[value % 32])
+    .join('');
+
 export default function Exams() {
   const [exams, setExams] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -193,6 +198,7 @@ export default function Exams() {
     }
 
     let examId = editingExamId;
+    let newAccessCode = '';
 
     // Save examination details
     if (editingExamId) {
@@ -208,11 +214,13 @@ export default function Exams() {
       }
     } else {
       const { data: userData } = await supabase.auth.getUser();
+      newAccessCode = createAccessCode();
 
       const { data, error } = await supabase
         .from('exams')
         .insert({
           ...examData,
+          access_code: newAccessCode,
           created_by: userData.user?.id,
         })
         .select('id')
@@ -304,7 +312,7 @@ export default function Exams() {
     setMessage(
       editingExamId
         ? 'Examination and questions updated successfully.'
-        : 'Examination and all its questions saved successfully.'
+        : `Examination saved. Share this student access code: ${newAccessCode}`
     );
 
     await loadExams();
@@ -492,6 +500,7 @@ export default function Exams() {
                   <tr>
                     <th>Examination</th>
                     <th>Subject</th>
+                    <th>Student code</th>
                     <th>Duration</th>
                     <th>Status</th>
                     <th>Actions</th>
@@ -506,6 +515,12 @@ export default function Exams() {
                       </td>
 
                       <td>{exam.subject}</td>
+
+                      <td>
+                        {exam.access_code
+                          ? <span className="exam-access-code">{exam.access_code}</span>
+                          : <span className="muted">Run access-code migration</span>}
+                      </td>
 
                       <td>
                         <span className="exams-duration">

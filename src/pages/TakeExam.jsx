@@ -1,6 +1,6 @@
 
-import React, { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import React, { useEffect, useState, useRef } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -15,7 +15,9 @@ import {
   ClipboardCheck,
   Home,
   ListChecks,
-  ShieldAlert
+  ShieldAlert,
+  Timer,
+  Clock
 } from 'lucide-react';
 
 import Brand from '../components/Brand';
@@ -23,6 +25,8 @@ import { supabase } from '../services/supabase';
 
 export default function TakeExam() {
   const { examId } = useParams();
+  const [searchParams] = useSearchParams();
+  const accessCode = searchParams.get('code') || '';
   const navigate = useNavigate();
 
   const [exam, setExam] = useState(null);
@@ -34,14 +38,19 @@ export default function TakeExam() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
+  const [timedOut, setTimedOut] = useState(false);
+  const [attemptStartedAt, setAttemptStartedAt] = useState(null);
+  const [secondsRemaining, setSecondsRemaining] = useState(null);
 
   const [showSecurityWarning, setShowSecurityWarning] = useState(false);
-  const warningLock = React.useRef(false);
-  const submissionLock = React.useRef(false);
+
+  const warningLock = useRef(false);
+  const submissionLock = useRef(false);
+  const timeoutTriggered = useRef(false);
 
   // EXAM SECURITY WARNING
   useEffect(() => {
-    if (!exam || result) return;
+    if (!exam || result || timedOut) return;
 
     function handleVisibilityChange() {
       if (document.hidden) {
@@ -70,13 +79,14 @@ export default function TakeExam() {
       window.removeEventListener('blur', handleBlur);
       window.removeEventListener('focus', handleFocus);
     };
-  }, [exam, result]);
+  }, [exam, result, timedOut]);
 
   function continueExam() {
     setShowSecurityWarning(false);
     warningLock.current = false;
   }
 
+  // LOAD EXAMINATION
   useEffect(() => {
     let active = true;
 
@@ -84,7 +94,7 @@ export default function TakeExam() {
       try {
         const { data, error: functionError } =
           await supabase.functions.invoke('start-exam', {
-            body: { examId }
+            body: { examId, accessCode }
           });
 
         if (functionError) throw functionError;
@@ -94,9 +104,45 @@ export default function TakeExam() {
         }
 
         if (active) {
-          setExam(data.exam);
+          const durationMinutes = Number(
+            data.exam?.duration_minutes ??
+            data.exam?.duration ??
+            data.durationMinutes
+          );
+          if (!Number.isFinite(durationMinutes) || durationMinutes < 1) {
+            throw new Error('This examination has an invalid duration. Please contact your administrator.');
+          }
+          const normalizedExam = {
+            ...data.exam,
+            duration_minutes: durationMinutes,
+          };
+
+          const attemptKey = `zeez-exam-start-${data.attemptId}`;
+          const storedStart = window.localStorage.getItem(attemptKey);
+          const serverStart =
+            data.startedAt ||
+            data.attempt?.started_at ||
+            data.attempt?.startedAt ||
+            data.started_at;
+          const parsedServerStart = serverStart ? new Date(serverStart).getTime() : NaN;
+          const storedStartMs = storedStart ? new Date(storedStart).getTime() : NaN;
+          const now = Date.now();
+          const serverDeadline = parsedServerStart + durationMinutes * 60_000;
+          const storedDeadline = storedStartMs + durationMinutes * 60_000;
+
+          // A stale attempt timestamp must not make a newly opened exam expire immediately.
+          const startMs = Number.isFinite(storedStartMs) && storedDeadline > now
+            ? storedStartMs
+            : Number.isFinite(parsedServerStart) && serverDeadline > now
+              ? parsedServerStart
+              : now;
+          const normalizedStart = new Date(startMs).toISOString();
+          window.localStorage.setItem(attemptKey, normalizedStart);
+
+          setExam(normalizedExam);
           setAttemptId(data.attemptId);
           setQuestions(data.questions || []);
+          setAttemptStartedAt(normalizedStart);
         }
       } catch (err) {
         if (active) {
@@ -112,7 +158,38 @@ export default function TakeExam() {
     return () => {
       active = false;
     };
-  }, [examId]);
+  }, [examId, accessCode]);
+
+  // COUNTDOWN TIMER
+  useEffect(() => {
+    if (!exam || !attemptStartedAt || result || timedOut) {
+      return undefined;
+    }
+
+    const deadline =
+      new Date(attemptStartedAt).getTime() +
+      Number(exam.duration_minutes) * 60_000;
+
+    const updateClock = () => {
+      const remaining = Math.max(
+        0,
+        Math.ceil((deadline - Date.now()) / 1000)
+      );
+
+      setSecondsRemaining(remaining);
+
+      if (remaining === 0 && !timeoutTriggered.current) {
+        timeoutTriggered.current = true;
+        submitExam(true);
+      }
+    };
+
+    updateClock();
+
+    const interval = window.setInterval(updateClock, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [exam, attemptStartedAt, result, timedOut]);
 
   async function logout() {
     await supabase.auth.signOut();
@@ -120,7 +197,7 @@ export default function TakeExam() {
   }
 
   function selectAnswer(questionId, optionLetter) {
-    if (submitting || result) return;
+    if (submitting || result || timedOut) return;
 
     setAnswers((previous) => ({
       ...previous,
@@ -141,10 +218,18 @@ export default function TakeExam() {
     return [];
   }
 
-  async function submitExam() {
-    if (submissionLock.current || result || !attemptId) return;
+  // SUBMIT EXAMINATION
+  async function submitExam(autoSubmit = false) {
+    if (
+      submissionLock.current ||
+      result ||
+      timedOut ||
+      !attemptId
+    ) {
+      return;
+    }
 
-    const confirmed = window.confirm(
+    const confirmed = autoSubmit || window.confirm(
       'Are you sure you want to submit this examination? You cannot change your answers after submission.'
     );
 
@@ -160,16 +245,57 @@ export default function TakeExam() {
           body: { attemptId, answers }
         });
 
-      if (functionError) throw functionError;
+      // Check the response body even when Supabase returns an HTTP error.
+      if (functionError) {
+        let responseBody = null;
+
+        try {
+          const response = functionError.context;
+
+          if (response && typeof response.clone === 'function') {
+            responseBody = await response.clone().json();
+          }
+        } catch {
+          responseBody = null;
+        }
+
+        if (
+          responseBody?.timedOut === true ||
+          data?.timedOut === true
+        ) {
+          setTimedOut(true);
+          setSecondsRemaining(0);
+          setError('');
+          return;
+        }
+
+        throw new Error(
+          responseBody?.error ||
+          functionError.message ||
+          'Unable to submit examination.'
+        );
+      }
+
+      if (data?.timedOut === true) {
+        setTimedOut(true);
+        setSecondsRemaining(0);
+        setError('');
+        return;
+      }
 
       if (!data?.success) {
-        throw new Error(data?.error || 'Unable to submit examination.');
+        throw new Error(
+          data?.error || 'Unable to submit examination.'
+        );
       }
 
       setResult(data.result);
     } catch (err) {
       setError(err.message || 'Submission failed. Please try again.');
+
+      // Allow a manual retry if submission failed for another reason.
       submissionLock.current = false;
+      timeoutTriggered.current = false;
     } finally {
       setSubmitting(false);
     }
@@ -189,7 +315,11 @@ export default function TakeExam() {
       <div className="dashboard-page">
         <main className="dashboard-main">
           <div className="alert-error">{error}</div>
-          <button className="button" onClick={() => navigate('/student')}>
+
+          <button
+            className="button"
+            onClick={() => navigate('/student')}
+          >
             Return to dashboard
           </button>
         </main>
@@ -202,8 +332,14 @@ export default function TakeExam() {
       <div className="dashboard-page">
         <main className="dashboard-main">
           <h2>No questions available</h2>
-          <p className="muted">This examination has no questions yet.</p>
-          <button className="button" onClick={() => navigate('/student')}>
+          <p className="muted">
+            This examination has no questions yet.
+          </p>
+
+          <button
+            className="button"
+            onClick={() => navigate('/student')}
+          >
             Return to dashboard
           </button>
         </main>
@@ -215,11 +351,77 @@ export default function TakeExam() {
     (question) => answers[question.id]
   ).length;
 
+  // TIME EXPIRED SCREEN
+  if (timedOut) {
+    return (
+      <div className="dashboard-page exam-page">
+        <header className="dashboard-header">
+          <Brand />
+          <span className="result-header-label">
+            <Clock size={17} />
+            Examination closed
+          </span>
+        </header>
+
+        <main className="dashboard-main exam-main result-main">
+          <section className="exam-result-card">
+            <div
+              className="result-success-icon"
+              style={{
+                background: '#fff4db',
+                color: '#d69b18'
+              }}
+            >
+              <Timer size={36} />
+            </div>
+
+            <span className="eyebrow">EXAMINATION ENDED</span>
+
+            <h1>Time Expired</h1>
+
+            <p className="result-description">
+              The allocated time for this examination has ended.
+              Your attempt has been closed and cannot be restarted.
+            </p>
+
+            <div className="result-exam-name">
+              <BookOpenCheck size={19} />
+
+              <div>
+                <strong>{exam.title}</strong>
+                <span>{exam.subject}</span>
+              </div>
+            </div>
+
+            <div className="result-submitted-note">
+              <Clock size={19} />
+
+              <span>
+                Your examination time has expired.
+                Please return to your student dashboard.
+              </span>
+            </div>
+
+            <button
+              className="button result-dashboard-button"
+              onClick={() => navigate('/student')}
+            >
+              <Home size={18} />
+              Return to Student Dashboard
+            </button>
+          </section>
+        </main>
+      </div>
+    );
+  }
+
+  // SUCCESSFUL RESULT SCREEN
   if (result) {
     return (
       <div className="dashboard-page exam-page">
         <header className="dashboard-header">
           <Brand />
+
           <span className="result-header-label">
             <CheckCircle2 size={17} />
             Submission successful
@@ -242,6 +444,7 @@ export default function TakeExam() {
 
             <div className="result-exam-name">
               <BookOpenCheck size={19} />
+
               <div>
                 <strong>{exam.title}</strong>
                 <span>{exam.subject}</span>
@@ -249,30 +452,48 @@ export default function TakeExam() {
             </div>
 
             <div className="result-score-panel">
-              <span className="result-score-label">YOUR FINAL SCORE</span>
-              <strong>{Number(result.percentage || 0).toFixed(1)}%</strong>
-              <span className="result-score-caption">Overall percentage</span>
+              <span className="result-score-label">
+                YOUR FINAL SCORE
+              </span>
+
+              <strong>
+                {Number(result.percentage || 0).toFixed(1)}%
+              </strong>
+
+              <span className="result-score-caption">
+                Overall percentage
+              </span>
             </div>
 
             <div className="result-stat-grid">
               <div className="result-stat">
-                <span><Award size={18} /> Score obtained</span>
+                <span>
+                  <Award size={18} /> Score obtained
+                </span>
                 <strong>{result.score}</strong>
               </div>
 
               <div className="result-stat">
-                <span><ClipboardCheck size={18} /> Total marks</span>
+                <span>
+                  <ClipboardCheck size={18} /> Total marks
+                </span>
                 <strong>{result.totalMarks}</strong>
               </div>
 
               <div className="result-stat result-stat-wide">
-                <span><CheckCircle2 size={18} /> Questions answered</span>
-                <strong>{result.answered} / {result.totalQuestions}</strong>
+                <span>
+                  <CheckCircle2 size={18} /> Questions answered
+                </span>
+
+                <strong>
+                  {result.answered} / {result.totalQuestions}
+                </strong>
               </div>
             </div>
 
             <div className="result-submitted-note">
               <CheckCircle2 size={19} />
+
               <span>
                 Your answers have been submitted.
                 You cannot retake this examination.
@@ -408,6 +629,7 @@ export default function TakeExam() {
 
       <header className="dashboard-header">
         <Brand />
+
         <button className="text-button" onClick={logout}>
           <LogOut size={17} />
           Sign out
@@ -417,7 +639,10 @@ export default function TakeExam() {
       <main className="dashboard-main exam-main">
         <div className="exam-top-heading">
           <div>
-            <span className="eyebrow">STUDENT EXAMINATION PORTAL</span>
+            <span className="eyebrow">
+              STUDENT EXAMINATION PORTAL
+            </span>
+
             <h1>{exam.title}</h1>
             <p className="muted">{exam.subject}</p>
           </div>
@@ -428,13 +653,36 @@ export default function TakeExam() {
           </div>
         </div>
 
+        <div
+          className={`exam-countdown ${
+            secondsRemaining !== null && secondsRemaining <= 300
+              ? 'exam-countdown-warning'
+              : ''
+          }`}
+          role="timer"
+        >
+          <Timer size={19} />
+          <span>TIME REMAINING</span>
+
+          <strong>
+            {secondsRemaining === null
+              ? '--:--'
+              : `${String(Math.floor(secondsRemaining / 60)).padStart(2, '0')}:${String(secondsRemaining % 60).padStart(2, '0')}`}
+          </strong>
+        </div>
+
         <section className="exam-section">
           <div className="exam-overview">
             <div>
-              <span className="exam-small-label">YOUR PROGRESS</span>
+              <span className="exam-small-label">
+                YOUR PROGRESS
+              </span>
+
               <h2>
                 Question {currentIndex + 1}
-                <span className="question-total"> / {questions.length}</span>
+                <span className="question-total">
+                  {' '} / {questions.length}
+                </span>
               </h2>
             </div>
 
@@ -459,6 +707,7 @@ export default function TakeExam() {
                 <ListChecks size={20} />
                 <strong>Question Navigator</strong>
               </div>
+
               <span>
                 {answeredCount} of {questions.length} completed
               </span>
@@ -493,10 +742,12 @@ export default function TakeExam() {
                 <i className="legend-dot legend-answered" />
                 Answered
               </span>
+
               <span>
                 <i className="legend-dot legend-unanswered" />
                 Unanswered
               </span>
+
               <span>
                 <i className="legend-dot legend-current" />
                 Current
@@ -509,6 +760,7 @@ export default function TakeExam() {
               <span className="question-number">
                 QUESTION {String(currentIndex + 1).padStart(2, '0')}
               </span>
+
               <span className="question-marks">
                 {currentQuestion.marks} marks
               </span>
@@ -542,8 +794,14 @@ export default function TakeExam() {
                     disabled={submitting}
                     aria-pressed={selected}
                   >
-                    <span className="option-letter">{letter}</span>
-                    <span className="option-text">{optionText}</span>
+                    <span className="option-letter">
+                      {letter}
+                    </span>
+
+                    <span className="option-text">
+                      {optionText}
+                    </span>
+
                     <span className="option-selection-icon">
                       {selected
                         ? <CheckCircle2 size={21} />
@@ -557,6 +815,7 @@ export default function TakeExam() {
             {selectedAnswer && (
               <div className="selected-answer-notice">
                 <CheckCircle2 size={20} />
+
                 <div>
                   <strong>YOUR SELECTED ANSWER</strong>
                   <span>Option {selectedAnswer} selected.</span>
@@ -616,6 +875,7 @@ export default function TakeExam() {
 
           <div className="exam-footer-note">
             <BookOpenCheck size={18} />
+
             <span>
               {answeredCount} of {questions.length} questions answered.
               You can review your answers before submitting.

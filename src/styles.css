@@ -2770,6 +2770,62 @@
   font-weight: 600;
 }
 
+/* Public landing page refinements */
+.landing { background: #fff; }
+.topbar { border-bottom-color: #edf0f4; }
+.hero { padding-top: 76px; padding-bottom: 58px; gap: 55px; }
+.hero h1 { font-size: clamp(42px, 5.3vw, 65px); line-height: 1.08; letter-spacing: -2.8px; }
+.hero h1 span { color: #71839a; }
+.hero-description { color: #64748b; max-width: 490px; }
+.hero-note { color: #66758a; }
+.visual-card { box-shadow: 0 28px 58px #17365d24; }
+.feature-strip { margin-top: 8px; padding: 25px 0; }
+.landing-details { padding-top: 92px; padding-bottom: 76px; }
+.landing-details-heading { max-width: 570px; margin-bottom: 34px; }
+.landing-details-heading h2 { max-width: 490px; margin: 13px 0 12px; color: var(--navy); font: 800 clamp(26px, 3.5vw, 38px)/1.2 Manrope; letter-spacing: -1.2px; }
+.landing-details-heading p { margin: 0; max-width: 510px; color: #748195; font-size: 14px; line-height: 1.75; }
+.landing-detail-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.landing-detail-card { min-height: 250px; padding: 24px; border: 1px solid #e7ebf1; border-radius: 15px; background: #fff; box-shadow: 0 8px 24px #17365d08; }
+.detail-icon { width: 43px; height: 43px; display: grid; place-items: center; color: #8f701e; background: #fff8e2; border-radius: 12px; }
+.detail-step { display: block; margin-top: 21px; color: #9aa4b1; font-size: 9px; font-weight: 800; letter-spacing: 1.5px; }
+.landing-detail-card h3 { margin: 9px 0 8px; color: var(--navy); font: 700 17px Manrope; }
+.landing-detail-card p { margin: 0; color: #748195; font-size: 12px; line-height: 1.7; }
+.detail-check { display: flex; align-items: center; gap: 7px; margin-top: 18px; color: #597363; font-size: 11px; font-weight: 700; }
+.landing-footer a { display: inline-flex; align-items: center; gap: 6px; color: #65758b; font-weight: 700; }
+.landing-footer a:hover { color: var(--navy); }
+button:focus-visible, a:focus-visible { outline: 3px solid #d9b540; outline-offset: 3px; }
+@media (max-width: 800px) {
+  .landing-details { padding-top: 65px; padding-bottom: 55px; }
+  .landing-detail-grid { grid-template-columns: 1fr; }
+  .landing-detail-card { min-height: 0; }
+}
+
+.exam-access-code { display: inline-block; padding: 5px 8px; border-radius: 7px; background: #fff8e2; color: #765c16; font: 800 12px/1.2 Manrope, sans-serif; letter-spacing: 1.4px; }
+.exam-code-form { margin: 22px 0; padding: 22px; background: #fff; border: 1px solid var(--line); border-radius: 14px; }
+.exam-code-form label { display: block; margin-bottom: 10px; color: var(--navy); font-size: 13px; font-weight: 700; }
+.exam-code-input-row { display: flex; gap: 10px; }
+.exam-code-input-row input { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border: 1px solid #dce3ed; border-radius: 9px; color: var(--navy); font: 800 16px Manrope, sans-serif; letter-spacing: 2px; text-transform: uppercase; }
+.exam-code-input-row input:focus { outline: 3px solid #17365d18; border-color: var(--navy); }
+.exam-countdown { display: flex; align-items: center; gap: 11px; width: max-content; margin: 0 0 22px auto; padding: 12px 17px; color: #17365d; background: white; border: 1px solid #dce4ee; border-radius: 12px; box-shadow: 0 5px 16px #17365d0b; }
+.exam-countdown span { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #718096; }
+.exam-countdown strong { min-width: 65px; font: 800 20px Manrope; font-variant-numeric: tabular-nums; }
+.exam-countdown-warning { color: #a43131; background: #fff5f4; border-color: #f0c5c2; }
+.exam-countdown-warning span { color: #a43131; }
+@media (max-width: 520px) {
+  .exam-code-form { padding: 17px; }
+  .exam-code-input-row { flex-direction: column; }
+  .exam-code-input-row .button { width: 100%; }
+  .exam-countdown { margin-left: 0; }
+}
+@media (max-width: 520px) {
+  .hero { padding-top: 45px; padding-bottom: 38px; }
+  .hero h1 { font-size: 39px; letter-spacing: -1.5px; }
+  .landing-details { padding-top: 52px; }
+  .landing-details-heading h2 { font-size: 28px; }
+  .landing-footer { gap: 12px; align-items: center; }
+  .landing-footer a { text-align: right; }
+}
+
 .legend-dot {
   width: 9px;
   height: 9px;

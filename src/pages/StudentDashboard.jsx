@@ -1,5 +1,5 @@
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BookOpenCheck,
@@ -13,34 +13,33 @@ import { supabase } from '../services/supabase';
 
 export default function StudentDashboard() {
   const [exams, setExams] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [accessCode, setAccessCode] = useState('');
+  const [checkingCode, setCheckingCode] = useState(false);
 
-  async function loadExams() {
-    setLoading(true);
+  async function loadExams(event) {
+    event?.preventDefault();
+    const code = accessCode.trim().toUpperCase();
+    if (!code) return;
+    setCheckingCode(true);
     setError('');
+    setExams([]);
 
     try {
-      const { data, error: functionError } =
-        await supabase.functions.invoke('get-available-exams');
+      const { data, error: functionError } = await supabase.rpc(
+        'student_exam_by_access_code',
+        { code_input: code }
+      );
 
       if (functionError) throw functionError;
-
-      if (!data?.success) {
-        throw new Error(data?.error || 'Unable to load examinations.');
-      }
-
-      setExams(data.exams || []);
+      if (!data || data.error) throw new Error(data?.error || 'That code is invalid, or its examination is not available.');
+      setExams([data]);
     } catch (err) {
-      setError(err.message || 'Unable to load examinations.');
+      setError(err.message || 'Unable to check that code.');
     } finally {
-      setLoading(false);
+      setCheckingCode(false);
     }
   }
-
-  useEffect(() => {
-    loadExams();
-  }, []);
 
   async function logout() {
     await supabase.auth.signOut();
@@ -58,16 +57,16 @@ export default function StudentDashboard() {
 
       <main className="dashboard-main">
         <span className="eyebrow">STUDENT PORTAL</span>
-        <h1>Your learning space</h1>
+        <h1>Enter your exam code</h1>
         <p className="muted">
-          View your available examinations and track your performance.
+          Enter the code provided by your administrator to open your examination.
         </p>
 
         <div className="dashboard-grid">
           <Link className="dashboard-tile" to="/student">
             <span className="tile-icon"><BookOpenCheck /></span>
             <h2>Available exams</h2>
-            <p>{exams.length} published examination(s) available.</p>
+            <p>Use the exam code shared by your administrator to begin.</p>
           </Link>
 
           <Link className="dashboard-tile" to="/student/results">
@@ -81,35 +80,49 @@ export default function StudentDashboard() {
           <div className="section-heading">
             <div>
               <span className="eyebrow">ASSESSMENTS</span>
-              <h2>Available examinations</h2>
+              <h2>Find your examination</h2>
             </div>
 
             <button
               className="text-button"
-              onClick={loadExams}
-              disabled={loading}
+              onClick={() => { setExams([]); setAccessCode(''); setError(''); }}
+              disabled={checkingCode}
             >
-              <RefreshCw size={16} /> Refresh
+              <RefreshCw size={16} /> Clear
             </button>
           </div>
 
-          {loading && (
-            <p className="muted">Loading examinations...</p>
-          )}
+          <form className="exam-code-form" onSubmit={loadExams}>
+            <label htmlFor="exam-access-code">Examination access code</label>
+            <div className="exam-code-input-row">
+              <input
+                id="exam-access-code"
+                value={accessCode}
+                onChange={(event) => setAccessCode(event.target.value.toUpperCase())}
+                placeholder="e.g. 7K4M9P"
+                autoComplete="off"
+                maxLength={8}
+                required
+              />
+              <button className="button" type="submit" disabled={checkingCode || !accessCode.trim()}>
+                {checkingCode ? 'Checking…' : 'Find examination'}
+              </button>
+            </div>
+          </form>
 
           {error && (
             <div className="alert-error">{error}</div>
           )}
 
-          {!loading && !error && exams.length === 0 && (
+          {!checkingCode && !error && exams.length === 0 && (
             <div className="empty-state">
               <BookOpenCheck size={32} />
-              <h3>No examinations available yet</h3>
-              <p>Published examinations will appear here.</p>
+              <h3>Your examination will appear here</h3>
+              <p>Enter the access code shared by your administrator.</p>
             </div>
           )}
 
-          {!loading && !error && exams.length > 0 && (
+          {!error && exams.length > 0 && (
             <div className="dashboard-grid">
               {exams.map((exam) => (
                 <article className="dashboard-tile" key={exam.id}>
@@ -133,7 +146,7 @@ export default function StudentDashboard() {
 
                   <Link
                     className="button"
-                    to={`/student/exam/${exam.id}`}
+                    to={`/student/exam/${exam.id}?code=${encodeURIComponent(accessCode.trim().toUpperCase())}`}
                   >
                     Start Exam <BookOpenCheck size={17} />
                   </Link>
