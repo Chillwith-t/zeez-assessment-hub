@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ClipboardList, Plus, RefreshCw, Search, Clock, BookOpen,
-  Trash2, Pencil, X, CheckCircle, AlertCircle, Save
+  Trash2, Pencil, X, CheckCircle, AlertCircle, Save, Copy, ArrowRight
 } from 'lucide-react';
 
 import Brand from '../components/Brand';
@@ -43,6 +43,8 @@ export default function Exams() {
   const [editingExamId, setEditingExamId] = useState(null);
   const [examForm, setExamForm] = useState(emptyExam);
   const [questionForms, setQuestionForms] = useState([newQuestion()]);
+  const [createdExam, setCreatedExam] = useState(null);
+  const [codeCopied, setCodeCopied] = useState(false);
 
   async function loadExams() {
     setLoading(true);
@@ -317,6 +319,25 @@ export default function Exams() {
 
     await loadExams();
     setSaving(false);
+    if (!editingExamId) {
+      setCreatedExam({
+        title: examData.title,
+        subject: examData.subject,
+        accessCode: newAccessCode,
+        status: examData.status,
+      });
+      setCodeCopied(false);
+    }
+  }
+
+  async function copyAccessCode() {
+    if (!createdExam?.accessCode) return;
+    try {
+      await navigator.clipboard.writeText(createdExam.accessCode);
+      setCodeCopied(true);
+    } catch {
+      setError('Could not copy automatically. Press and hold the code to copy it.');
+    }
   }
 
   async function deleteExam(exam) {
@@ -380,6 +401,41 @@ export default function Exams() {
         </a>
       </header>
 
+      {createdExam ? (
+        <main className="exam-code-success-page">
+          <section className="exam-code-success-card">
+            <span className="exam-code-success-icon"><CheckCircle size={27} /></span>
+            <span className="exams-eyebrow">EXAMINATION CREATED</span>
+            <h1>Your exam is ready</h1>
+            <p className="exam-code-success-description">
+              Share this access code with students. They can enter it in the student portal to find this examination.
+            </p>
+
+            <div className="exam-code-exam-summary">
+              <strong>{createdExam.title}</strong>
+              <span>{createdExam.subject}</span>
+            </div>
+
+            <div className="exam-code-copy-label">STUDENT ACCESS CODE</div>
+            <div className="exam-code-copy-value" aria-label={`Access code ${createdExam.accessCode}`}>
+              {createdExam.accessCode}
+            </div>
+            <button type="button" className="exam-code-copy-button" onClick={copyAccessCode}>
+              <Copy size={17} /> {codeCopied ? 'Copied to clipboard' : 'Copy code'}
+            </button>
+
+            {createdExam.status !== 'published' && (
+              <p className="exam-code-draft-note">
+                This examination is a draft. Publish it from the exam list before students can use the code.
+              </p>
+            )}
+
+            <button type="button" className="exam-code-finish-button" onClick={() => setCreatedExam(null)}>
+              Finish and return to exams <ArrowRight size={17} />
+            </button>
+          </section>
+        </main>
+      ) : (
       <main className="exams-container">
         <div className="exams-heading">
           <div className="exams-heading-icon">
@@ -510,32 +566,32 @@ export default function Exams() {
                 <tbody>
                   {filteredExams.map((exam) => (
                     <tr key={exam.id}>
-                      <td>
+                      <td data-label="Examination">
                         <strong>{exam.title}</strong>
                       </td>
 
-                      <td>{exam.subject}</td>
+                      <td data-label="Subject">{exam.subject}</td>
 
-                      <td>
+                      <td data-label="Student code">
                         {exam.access_code
                           ? <span className="exam-access-code">{exam.access_code}</span>
                           : <span className="muted">Run access-code migration</span>}
                       </td>
 
-                      <td>
+                      <td data-label="Duration">
                         <span className="exams-duration">
                           <Clock size={15} />
                           {exam.duration_minutes} mins
                         </span>
                       </td>
 
-                      <td>
+                      <td data-label="Status">
                         <span className={`exams-status ${exam.status}`}>
                           {exam.status}
                         </span>
                       </td>
 
-                      <td>
+                      <td data-label="Actions">
                         <div className="exams-actions">
                           <button
                             className="exams-edit"
@@ -573,6 +629,7 @@ export default function Exams() {
           )}
         </section>
       </main>
+      )}
 
       {showForm && (
         <div className="exams-modal-backdrop">
