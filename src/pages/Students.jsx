@@ -13,7 +13,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { supabase } from '../services/supabase';
-import { deleteAdminRecord } from '../services/deleteAdminRecord';
+import { getRemovedAdminIds, removeAdminViewRecord, restoreAdminView } from '../services/adminViewRecords';
 import Brand from '../components/Brand';
 
 export default function Students() {
@@ -23,21 +23,32 @@ export default function Students() {
   const [search, setSearch] = useState('');
   const [deletingId, setDeletingId] = useState(null);
   const [notice, setNotice] = useState('');
+  const [removedCount, setRemovedCount] = useState(0);
 
   async function deleteStudent(student) {
     const name = student.full_name || student.username || 'this student';
-    if (!window.confirm(`Delete ${name}'s account and all their exam results? This cannot be undone.`)) return;
+    if (!window.confirm(`Remove ${name} from this admin view? The Supabase record will remain.`)) return;
     setDeletingId(student.id);
     setError('');
     setNotice('');
     try {
-      await deleteAdminRecord('student', student.id);
-      setNotice('Student account and associated results deleted.');
-      await loadStudents();
+      setRemovedCount(await removeAdminViewRecord('student', student.id));
+      setStudents(previous => previous.filter(item => item.id !== student.id));
+      setNotice('Student record removed from this admin view.');
     } catch (err) {
       setError(err.message || 'Could not delete the student.');
     } finally {
       setDeletingId(null);
+    }
+  }
+
+  async function restoreStudents() {
+    try {
+      await restoreAdminView('student');
+      setNotice('Hidden student records restored.');
+      await loadStudents();
+    } catch (err) {
+      setError(err.message || 'Could not restore student records.');
     }
   }
 
@@ -53,7 +64,9 @@ export default function Students() {
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
 
-      setStudents(data?.students || []);
+      const removed = await getRemovedAdminIds('student');
+      setRemovedCount(removed.size);
+      setStudents((data?.students || []).filter(item => !removed.has(item.id)));
     } catch (err) {
       setError(err.message || 'Could not load student records.');
     } finally {
@@ -134,9 +147,11 @@ export default function Students() {
           <div className="students-records-heading">
             <div>
               <h2>Student records</h2>
-              <p>All registered student accounts appear here.</p>
+              <p>Delete removes a student from this browser’s admin view. Their Supabase record stays saved.</p>
             </div>
 
+            <div className="admin-view-actions">
+            {removedCount > 0 && <button className="students-refresh" type="button" onClick={restoreStudents}>Restore removed</button>}
             <button
               className="students-refresh"
               onClick={loadStudents}
@@ -146,6 +161,7 @@ export default function Students() {
               <RefreshCw size={18} />
               Refresh
             </button>
+            </div>
           </div>
 
           <div className="students-search">

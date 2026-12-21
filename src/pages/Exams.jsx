@@ -760,14 +760,6 @@ export default function Exams() {
                 </p>
               </div>
 
-              <button
-                type="button"
-                className="exams-create-button"
-                onClick={addQuestion}
-              >
-                <Plus size={17} />
-                Add another question
-              </button>
             </div>
 
             {questionForms.map((question, index) => (
@@ -869,6 +861,16 @@ export default function Exams() {
             ))}
 
             <div className="exams-modal-actions combined-exam-actions">
+              <button
+                type="button"
+                className="exams-create-button"
+                onClick={addQuestion}
+                disabled={saving}
+              >
+                <Plus size={17} />
+                Add another question
+              </button>
+
               <button
                 type="button"
                 className="exams-cancel"

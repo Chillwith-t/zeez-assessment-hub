@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import Brand from '../components/Brand';
 import { supabase } from '../services/supabase';
-import { deleteAdminRecord } from '../services/deleteAdminRecord';
+import { getRemovedAdminIds, removeAdminViewRecord, restoreAdminView } from '../services/adminViewRecords';
 
 export default function Results({ student = false }) {
   const [results, setResults] = useState([]);
@@ -25,22 +25,33 @@ export default function Results({ student = false }) {
   const [error, setError] = useState('');
   const [deletingId, setDeletingId] = useState(null);
   const [notice, setNotice] = useState('');
+  const [removedCount, setRemovedCount] = useState(0);
 
   async function deleteResult(result) {
     const name = result.student?.full_name || 'this student';
     const exam = result.exams?.title || 'this examination';
-    if (!window.confirm(`Delete ${name}'s result for ${exam}? This cannot be undone.`)) return;
+    if (!window.confirm(`Remove ${name}'s result for ${exam} from this admin view? The Supabase record will remain.`)) return;
     setDeletingId(result.id);
     setError('');
     setNotice('');
     try {
-      await deleteAdminRecord('result', result.id);
-      setNotice('Examination result deleted.');
-      await loadResults();
+      setRemovedCount(await removeAdminViewRecord('result', result.id));
+      setResults(previous => previous.filter(item => item.id !== result.id));
+      setNotice('Student result removed from this admin view.');
     } catch (err) {
       setError(err.message || 'Could not delete the result.');
     } finally {
       setDeletingId(null);
+    }
+  }
+
+  async function restoreResults() {
+    try {
+      await restoreAdminView('result');
+      setNotice('Hidden results restored.');
+      await loadResults();
+    } catch (err) {
+      setError(err.message || 'Could not restore results.');
     }
   }
 
@@ -57,7 +68,9 @@ export default function Results({ student = false }) {
       if (functionError) throw functionError;
       if (data?.error) throw new Error(data.error);
 
-      setResults(data?.results || []);
+      const removed = student ? new Set() : await getRemovedAdminIds('result');
+      setRemovedCount(removed.size);
+      setResults((data?.results || []).filter(item => !removed.has(item.id)));
     } catch (err) {
       console.error('Results loading error:', err);
       setError(err.message || 'Unable to load examination results.');
@@ -318,9 +331,11 @@ export default function Results({ student = false }) {
                     PERFORMANCE OVERVIEW
                   </span>
                   <h2>Student examination records</h2>
-                  <p>Review scores and submission status for each student.</p>
+                  <p>Delete removes a result from this browser’s admin view. The saved result stays in Supabase.</p>
                 </div>
 
+                <div className="admin-view-actions">
+                {removedCount > 0 && <button className="secondary-button results-refresh" type="button" onClick={restoreResults}>Restore removed</button>}
                 <button
                   className="secondary-button results-refresh"
                   onClick={loadResults}
@@ -329,6 +344,7 @@ export default function Results({ student = false }) {
                   <RefreshCw size={16} />
                   Refresh
                 </button>
+                </div>
               </div>
 
               <div className="results-search-row">

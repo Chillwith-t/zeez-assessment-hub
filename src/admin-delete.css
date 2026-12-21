@@ -18,6 +18,7 @@
 
 .admin-delete-button:hover:not(:disabled) { background: #ffe9e9; }
 .admin-delete-button:disabled { opacity: .6; cursor: not-allowed; }
+.admin-view-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .admin-delete-notice {
   margin: 14px 0;
   padding: 12px 16px;

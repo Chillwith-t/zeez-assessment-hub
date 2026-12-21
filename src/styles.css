@@ -1696,6 +1696,16 @@
   .combined-exam-modal {
     max-height: 94vh;
   }
+
+  .combined-exam-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .combined-exam-actions > :first-child {
+    grid-column: 1 / -1;
+  }
 }
 
 .exam-page {
