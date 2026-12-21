@@ -9,9 +9,11 @@ import {
   UserRound,
   CalendarDays,
   AlertCircle,
-  GraduationCap
+  GraduationCap,
+  Trash2
 } from 'lucide-react';
 import { supabase } from '../services/supabase';
+import { deleteAdminRecord } from '../services/deleteAdminRecord';
 import Brand from '../components/Brand';
 
 export default function Students() {
@@ -19,6 +21,25 @@ export default function Students() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  const [deletingId, setDeletingId] = useState(null);
+  const [notice, setNotice] = useState('');
+
+  async function deleteStudent(student) {
+    const name = student.full_name || student.username || 'this student';
+    if (!window.confirm(`Delete ${name}'s account and all their exam results? This cannot be undone.`)) return;
+    setDeletingId(student.id);
+    setError('');
+    setNotice('');
+    try {
+      await deleteAdminRecord('student', student.id);
+      setNotice('Student account and associated results deleted.');
+      await loadStudents();
+    } catch (err) {
+      setError(err.message || 'Could not delete the student.');
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   async function loadStudents() {
     setLoading(true);
@@ -96,6 +117,7 @@ export default function Students() {
             {error}
           </div>
         )}
+        {notice && <div className="admin-delete-notice" role="status">{notice}</div>}
 
         <section className="students-summary">
           <div className="students-summary-icon">
@@ -162,6 +184,7 @@ export default function Students() {
                     <th>USERNAME</th>
                     <th>REGISTRATION DATE</th>
                     <th>ACCOUNT TYPE</th>
+                    <th>ACTION</th>
                   </tr>
                 </thead>
 
@@ -188,6 +211,11 @@ export default function Students() {
 
                       <td>
                         <span className="students-status">Student</span>
+                      </td>
+                      <td>
+                        <button className="admin-delete-button" type="button" disabled={deletingId !== null} onClick={() => deleteStudent(student)}>
+                          <Trash2 size={15} /> {deletingId === student.id ? 'Deleting…' : 'Delete'}
+                        </button>
                       </td>
                     </tr>
                   ))}

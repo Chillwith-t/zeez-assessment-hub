@@ -11,16 +11,38 @@ import {
   ArrowLeft,
   GraduationCap,
   FileText,
-  CalendarDays
+  CalendarDays,
+  Trash2
 } from 'lucide-react';
 import Brand from '../components/Brand';
 import { supabase } from '../services/supabase';
+import { deleteAdminRecord } from '../services/deleteAdminRecord';
 
 export default function Results({ student = false }) {
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
+  const [deletingId, setDeletingId] = useState(null);
+  const [notice, setNotice] = useState('');
+
+  async function deleteResult(result) {
+    const name = result.student?.full_name || 'this student';
+    const exam = result.exams?.title || 'this examination';
+    if (!window.confirm(`Delete ${name}'s result for ${exam}? This cannot be undone.`)) return;
+    setDeletingId(result.id);
+    setError('');
+    setNotice('');
+    try {
+      await deleteAdminRecord('result', result.id);
+      setNotice('Examination result deleted.');
+      await loadResults();
+    } catch (err) {
+      setError(err.message || 'Could not delete the result.');
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   const loadResults = useCallback(async () => {
     setLoading(true);
@@ -332,6 +354,7 @@ export default function Results({ student = false }) {
                   {error}
                 </div>
               )}
+              {notice && <div className="admin-delete-notice" role="status">{notice}</div>}
 
               {loading ? (
                 <div className="results-message">
@@ -359,6 +382,7 @@ export default function Results({ student = false }) {
                         <th>SCORE</th>
                         <th>PERCENTAGE</th>
                         <th>STATUS</th>
+                        <th>ACTION</th>
                       </tr>
                     </thead>
 
@@ -411,6 +435,11 @@ export default function Results({ student = false }) {
                             >
                               {result.status}
                             </span>
+                          </td>
+                          <td>
+                            <button className="admin-delete-button" type="button" disabled={deletingId !== null} onClick={() => deleteResult(result)}>
+                              <Trash2 size={15} /> {deletingId === result.id ? 'Deleting…' : 'Delete'}
+                            </button>
                           </td>
                         </tr>
                       ))}
